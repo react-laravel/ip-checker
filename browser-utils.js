@@ -27,6 +27,10 @@
     return Boolean(signal?.aborted);
   }
 
+  function abortReason(signal) {
+    return signal?.reason || new DOMException("Request aborted", "AbortError");
+  }
+
   /**
    * Build an abort signal that expires after the provided timeout.
    * @param {number} ms
@@ -97,6 +101,7 @@
       options = {},
       timeoutMs = defaultTimeoutMs,
     ) {
+      if (isRunAborted(options.signal)) throw abortReason(options.signal);
       const guard = withTimeout(timeoutMs);
       const composite = combineSignals([guard.signal, options.signal]);
       try {
@@ -128,25 +133,22 @@
   }
 
   /**
-   * Create a cached geo lookup function backed by ipinfo.io.
+   * Create a bounded, short-lived geo cache backed by ipinfo.io. Concurrent
+   * callers share the same request and retain independent cancellation.
    * @param {{ safeFetch: (url: string, options?: RequestInit, timeoutMs?: number) => Promise<FetchResult>, timeoutMs: number }} options
    * @returns {(ip: string, signal?: AbortSignal) => Promise<string | null>}
    */
   function createGeoLookup({ safeFetch, timeoutMs }) {
     const geoCache = new Map();
+    const pendingLookups = new Map();
+    const cacheTtlMs = 5 * 60 * 1000;
+    const maxCacheEntries = 128;
 
-    /**
-     * Resolve an IP into a compact human-readable location string.
-     * @param {string} ip
-     * @param {AbortSignal} [signal]
-     * @returns {Promise<string | null>}
-     */
-    return async function lookupLocation(ip, signal) {
-      if (geoCache.has(ip)) return geoCache.get(ip);
+    async function fetchLocation(ip, entry) {
       try {
         const res = await safeFetch(
           `https://ipinfo.io/${encodeURIComponent(ip)}/json`,
-          { signal },
+          { signal: entry.controller.signal },
           timeoutMs,
         );
         if (!res.ok) return null;
@@ -158,12 +160,77 @@
         const location = data.org
           ? `${parts.join(" ")} · ${data.org}`
           : parts.join(" ");
-        geoCache.set(ip, location);
+        // A cancelled request may still finish in a custom fetch implementation.
+        if (entry.controller.signal.aborted)
+          throw abortReason(entry.controller.signal);
+        geoCache.delete(ip);
+        geoCache.set(ip, { location, expiresAt: Date.now() + cacheTtlMs });
+        if (geoCache.size > maxCacheEntries)
+          geoCache.delete(geoCache.keys().next().value);
         return location;
       } catch (error) {
-        if (isRunAborted(signal)) throw error;
+        if (entry.controller.signal.aborted) throw error;
         return null;
+      } finally {
+        if (pendingLookups.get(ip) === entry) pendingLookups.delete(ip);
       }
+    }
+
+    /**
+     * Resolve an IP into a compact human-readable location string.
+     * @param {string} ip
+     * @param {AbortSignal} [signal]
+     * @returns {Promise<string | null>}
+     */
+    return function lookupLocation(ip, signal) {
+      if (isRunAborted(signal)) return Promise.reject(abortReason(signal));
+      const cached = geoCache.get(ip);
+      if (cached?.expiresAt > Date.now()) {
+        // Keep the most recently used entries when the cache reaches its limit.
+        geoCache.delete(ip);
+        geoCache.set(ip, cached);
+        return Promise.resolve(cached.location);
+      }
+      geoCache.delete(ip);
+
+      let entry = pendingLookups.get(ip);
+      if (!entry) {
+        entry = { controller: new AbortController(), waiters: 0 };
+        pendingLookups.set(ip, entry);
+        entry.promise = fetchLocation(ip, entry);
+      }
+
+      // Each caller can cancel independently. The shared request is cancelled
+      // only when no caller still needs it, including during a run restart.
+      return new Promise((resolve, reject) => {
+        entry.waiters++;
+        let released = false;
+        const release = () => {
+          if (released) return;
+          released = true;
+          signal?.removeEventListener("abort", onAbort);
+          entry.waiters--;
+          if (entry.waiters === 0 && pendingLookups.get(ip) === entry) {
+            pendingLookups.delete(ip);
+            entry.controller.abort();
+          }
+        };
+        const onAbort = () => {
+          release();
+          reject(abortReason(signal));
+        };
+        signal?.addEventListener("abort", onAbort, { once: true });
+        entry.promise.then(
+          (location) => {
+            release();
+            resolve(location);
+          },
+          (error) => {
+            release();
+            reject(error);
+          },
+        );
+      });
     };
   }
 

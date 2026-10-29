@@ -93,6 +93,8 @@
     const isActive = (run) => !run.signal.aborted && isCurrentRun(run.id);
 
     async function race(probes, run, timeoutMs) {
+      if (!isActive(run))
+        throw new DOMException("Detection is no longer active", "AbortError");
       const controller = new AbortController();
       const composite = combineSignals([run.signal, controller.signal]);
       try {

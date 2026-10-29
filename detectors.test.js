@@ -146,6 +146,23 @@ test("aborted runs and stale geolocation cannot overwrite retained results", asy
   assert.equal(results.google, undefined);
 });
 
+test("an aborted or superseded run does not start probe requests", async () => {
+  for (const aborted of [false, true]) {
+    let requests = 0;
+    const { detectors, results, run } = setup({
+      isCurrentRun: () => aborted,
+      safeFetch: async () => {
+        requests++;
+        return json({ ip: "203.0.113.7" });
+      },
+    });
+    if (aborted) run.controller.abort();
+    await detectors.checkAllDetectors(run);
+    assert.equal(requests, 0);
+    assert.deepEqual(results, {});
+  }
+});
+
 test("location failure never turns a successful IP into a failed probe", async () => {
   const { detectors, results, run } = setup({
     safeFetch: async () => trace("1.1.1.1"),

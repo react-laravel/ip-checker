@@ -47,6 +47,13 @@
         el("copy-all-btn").disabled = !core.KEYS.some((key) =>
           core.isValidIP(this.results[key].ip),
         );
+        const retry = el("retry-failed-btn");
+        const retryHadFocus = document.activeElement === retry;
+        retry.hidden = !core.KEYS.some((key) =>
+          ["error", "cancelled"].includes(this.results[key].status),
+        );
+        if (retryHadFocus && retry.hidden)
+          el("refresh-btn").focus({ preventScroll: true });
       }
       setResult(key, result) {
         this.results[key] = { ...core.createPendingResult(), ...result };
@@ -55,7 +62,7 @@
       }
       setLocation(key, location) {
         this.results[key].location = location;
-        cards.get(key).render(this.results[key]);
+        cards.get(key).renderLocation(this.results[key]);
       }
       cancelPending() {
         for (const key of core.KEYS) {
@@ -88,6 +95,9 @@
         ? "停止检测"
         : "重新检测";
       button.setAttribute("aria-label", running ? "停止检测" : "重新检测");
+      button.setAttribute("aria-pressed", String(running));
+      button.title = running ? "停止检测（Esc）" : "重新检测所有项目";
+      el("retry-failed-btn").disabled = running;
       cards.forEach((card) => card.setRetryDisabled(running));
     }
 

@@ -13,7 +13,7 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2378dfbb'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-family='Arial' font-weight='bold' font-size='26' fill='%23121b18'%3EIP%3C/text%3E%3C/svg%3E"
     />
-    <link rel="stylesheet" href="./styles.css?v=20260912" />
+    <link rel="stylesheet" href="./styles.css?v=20261004c" />
   </head>
   <body>
     <div class="page-shell">
@@ -74,8 +74,14 @@
               </svg>
               复制全部 IP
             </button>
+            <button class="copy-all-btn retry-failed-btn" id="retry-failed-btn" type="button" hidden>
+              重试未完成
+            </button>
           </div>
         </section>
+        <p id="connection-notice" class="noscript-note" role="status" hidden>
+          当前处于离线状态，恢复网络后可重新检测。
+        </p>
         <div class="card-grid" id="result-grid"></div>
         <details class="method-note">
           <summary>如何理解检测结果？</summary>
@@ -109,11 +115,11 @@
       >
     </div>
     <div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
-    <script src="./core.js?v=20260912" defer></script>
-    <script src="./browser-utils.js?v=20260912" defer></script>
-    <script src="./ui-components.js?v=20260912" defer></script>
-    <script src="./ui.js?v=20260912" defer></script>
-    <script src="./detectors.js?v=20260912" defer></script>
-    <script src="./app.js?v=20260912" defer></script>
+    <script src="./core.js?v=20261004c" defer></script>
+    <script src="./browser-utils.js?v=20261004c" defer></script>
+    <script src="./ui-components.js?v=20261004c" defer></script>
+    <script src="./ui.js?v=20261004c" defer></script>
+    <script src="./detectors.js?v=20261004c" defer></script>
+    <script src="./app.js?v=20261004c" defer></script>
   </body>
 </html>

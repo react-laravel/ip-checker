@@ -177,8 +177,19 @@
     const note = find(".result-note");
     const meta = find(".card-meta");
     const retry = find(".retry-btn");
+    function renderLocation(result) {
+      const valid = isValidIP(result.ip);
+      location.textContent = valid
+        ? result.location ||
+          (result.countryCode
+            ? `${result.countryCode} · 正在查询位置…`
+            : "正在查询位置…")
+        : "";
+      location.hidden = !valid;
+    }
     function render(result) {
-      const retryHadFocus = document.activeElement === retry;
+      const activeAction = document.activeElement;
+      const actionHadFocus = [retry, copy].includes(activeAction);
       const valid = isValidIP(result.ip);
       const loading = result.status === "loading";
       root.dataset.status = result.status;
@@ -209,17 +220,11 @@
         : "";
       family.hidden = !valid;
       copy.hidden = !valid;
-      location.textContent = valid
-        ? result.location ||
-          (result.countryCode
-            ? `${result.countryCode} · 正在查询位置…`
-            : "正在查询位置…")
-        : "";
-      location.hidden = !valid;
+      renderLocation(result);
       note.textContent = result.note || "";
       note.hidden = !result.note;
       retry.hidden = !["error", "cancelled"].includes(result.status);
-      if (retryHadFocus && retry.hidden)
+      if (actionHadFocus && activeAction.hidden)
         document.getElementById("refresh-btn")?.focus({ preventScroll: true });
       meta.replaceChildren();
       if (Number.isFinite(result.latency)) {
@@ -241,6 +246,7 @@
     }
     return {
       render,
+      renderLocation,
       setRetryDisabled: (disabled) => {
         retry.disabled = disabled;
       },
@@ -262,11 +268,14 @@
         description.textContent = result.description;
         progress.value = result.finishedCount;
         progress.max = result.total;
+        const responded = result.finishedCount - result.failedCount - result.cancelledCount;
         caption.textContent = result.pending
-          ? `已完成 ${result.finishedCount} / ${result.total} 项`
+          ? `已结束 ${result.finishedCount} / ${result.total} 项`
           : result.cancelledCount
             ? "检测已停止"
-            : `已完成 ${result.total} 项检测`;
+            : result.failedCount
+              ? `${responded} 项收到响应 · ${result.failedCount} 项未完成`
+              : `已完成 ${result.total} 项检测`;
         root.dataset.pending = String(result.pending);
       },
       clearTimestamp() {

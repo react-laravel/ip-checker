@@ -672,10 +672,14 @@ progress::-moz-progress-bar {
   }
   .control-actions {
     flex-direction: row;
+    flex-wrap: wrap;
   }
   .control-actions > button {
     flex: 1;
     min-height: 44px;
+  }
+  .control-actions > .retry-failed-btn {
+    flex-basis: 100%;
   }
   .summary-status {
     font-size: 20px;

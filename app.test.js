@@ -135,16 +135,41 @@ test("stop retains completed IPs and late callbacks cannot overwrite a new run",
   assert.equal(app.running, false);
 });
 
-test("restoring a cached page restarts its aborted detection", () => {
+test("restoring a cached page resumes only interrupted probes", () => {
   const app = setup();
+  app.publish(0, "domestic", "192.0.2.1");
   app.events.pagehide();
   assert.equal(app.pending[0].run.signal.aborted, true);
   app.events.pageshow({ persisted: true });
   assert.equal(app.pending.length, 2);
+  assert.deepEqual(Array.from(app.pending[1].keys), ["foreign", "google", "cf"]);
+  assert.equal(app.results.domestic.ip, "192.0.2.1");
   assert.equal(app.pending[1].run.signal.aborted, false);
   assert.equal(app.running, true);
   app.events.pageshow({ persisted: false });
   assert.equal(app.pending.length, 2);
+});
+
+test("returning to a cached page preserves stopped and finished results", async () => {
+  for (const stopped of [true, false]) {
+    const app = setup();
+    app.publish(0, "domestic", "192.0.2.1");
+    if (stopped) {
+      app.events["refresh-btn:click"]();
+    } else {
+      app.publish(0, "foreign", "192.0.2.2");
+      app.publish(0, "cf", "192.0.2.3");
+      app.publishResult(0, "google", { status: "warn" });
+    }
+    app.pending[0].deferred.resolve();
+    await flush();
+    const savedResults = { ...app.results };
+    app.events.pagehide();
+    app.events.pageshow({ persisted: true });
+    assert.equal(app.pending.length, 1);
+    assert.deepEqual(app.results, savedResults);
+    assert.equal(app.running, false);
+  }
 });
 
 test("single retry keeps completed results and only schedules the selected probe", async () => {
@@ -191,6 +216,25 @@ test("batch retry with no incomplete probes does not abort or schedule a run", a
   app.events["retry-failed-btn:click"]();
   assert.equal(app.pending.length, 1);
   assert.equal(app.pending[0].run.signal.aborted, false);
+});
+
+test("an unrelated retry lets a completed card finish locating its IP", async () => {
+  const app = setup();
+  app.publish(0, "foreign", "192.0.2.1");
+  app.publishResult(0, "domestic", { status: "error" });
+  app.pending[0].deferred.resolve();
+  await flush();
+  app.events["retry-failed-btn:click"]();
+  assert.deepEqual(Array.from(app.pending[1].keys), ["domestic"]);
+  assert.equal(app.pending[0].run.signal.aborted, false);
+  app.publishLocation(0, "foreign", "Current location");
+  assert.equal(app.results.foreign.location, "Current location");
+  app.publishLocation(0, "domestic", "Outdated location");
+  assert.equal(app.results.domestic.location, "");
+
+  app.events.pagehide();
+  assert.equal(app.pending[0].run.signal.aborted, true);
+  assert.equal(app.pending[1].run.signal.aborted, true);
 });
 
 test("invalid retry keys cannot reset results or start a detection", async () => {

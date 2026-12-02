@@ -18,8 +18,18 @@ const lookupLocation = browserUtils.createGeoLookup({
 let currentRun = null;
 let nextRunId = 0;
 let running = false;
+const resultRuns = new Map();
 
-const isCurrentRun = (runId) => currentRun?.id === runId;
+function isCurrentRun(runId, key) {
+  const owner = key === undefined ? currentRun : resultRuns.get(key);
+  return owner?.signal.aborted === false && owner.id === runId;
+}
+
+function abortResultRuns() {
+  for (const run of new Set(resultRuns.values())) run.controller.abort();
+  resultRuns.clear();
+}
+
 const detectors = detectorModule.createDetectors({
   combineSignals: browserUtils.combineSignals,
   isCurrentRun,
@@ -29,12 +39,10 @@ const detectors = detectorModule.createDetectors({
   safeFetch,
   state: {
     setResultForRun(runId, key, result) {
-      if (isCurrentRun(runId) && !currentRun.signal.aborted)
-        state.setResult(key, result);
+      if (isCurrentRun(runId, key)) state.setResult(key, result);
     },
     setLocationForRun(runId, key, location) {
-      if (isCurrentRun(runId) && !currentRun.signal.aborted)
-        state.setLocation(key, location);
+      if (isCurrentRun(runId, key)) state.setLocation(key, location);
     },
   },
   timeouts: { domestic: 6000, foreign: 7000 },
@@ -44,10 +52,15 @@ async function checkAll(keys = core.KEYS) {
   if (running) return;
   keys = [...new Set(keys)].filter((key) => core.KEYS.includes(key));
   if (!keys.length) return;
-  currentRun?.controller.abort();
-  state.stopLocationQueries();
+  const previousRuns = new Set(resultRuns.values());
   const controller = new AbortController();
   const run = { id: ++nextRunId, controller, signal: controller.signal };
+  // An individual retry leaves the other cards' background lookups running.
+  for (const key of keys) resultRuns.set(key, run);
+  const retainedRuns = new Set(resultRuns.values());
+  for (const previous of previousRuns) {
+    if (!retainedRuns.has(previous)) previous.controller.abort();
+  }
   currentRun = run;
   running = true;
   state.reset(keys);
@@ -56,7 +69,7 @@ async function checkAll(keys = core.KEYS) {
   try {
     await detectors.checkAllDetectors(run, keys);
   } catch {
-    if (!isCurrentRun(run.id) || run.signal.aborted) return;
+    if (!isCurrentRun(run.id)) return;
     failed = true;
     run.controller.abort();
     for (const key of keys) {
@@ -69,9 +82,9 @@ async function checkAll(keys = core.KEYS) {
         });
       }
     }
-    state.stopLocationQueries();
+    state.stopLocationQueries(keys);
   } finally {
-    if (isCurrentRun(run.id) && running && (!run.signal.aborted || failed)) {
+    if (currentRun === run && running && (!run.signal.aborted || failed)) {
       running = false;
       ui.setRunning(false);
       ui.updateTimestamp();
@@ -80,7 +93,7 @@ async function checkAll(keys = core.KEYS) {
 }
 
 function stopChecking() {
-  currentRun?.controller.abort();
+  abortResultRuns();
   running = false;
   state.cancelPending();
   ui.setRunning(false);
@@ -130,11 +143,20 @@ function updateConnectionNotice(online) {
 updateConnectionNotice(typeof navigator === "undefined" ? true : navigator.onLine);
 window.addEventListener("offline", () => updateConnectionNotice(false));
 window.addEventListener("online", () => updateConnectionNotice(true));
-window.addEventListener("pagehide", () => currentRun?.controller.abort());
+window.addEventListener("pagehide", abortResultRuns);
 window.addEventListener("pageshow", (event) => {
   if (!event.persisted) return;
-  // A restored page must not retain a cancelled run as its active task.
+  updateConnectionNotice(navigator.onLine);
+  state.stopLocationQueries();
+  if (!running) return;
+  const interrupted = core.KEYS.filter(
+    (key) => state.results[key]?.status === "loading",
+  );
   running = false;
-  void checkAll();
+  if (interrupted.length) void checkAll(interrupted);
+  else {
+    ui.setRunning(false);
+    ui.updateTimestamp();
+  }
 });
 void checkAll();

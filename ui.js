@@ -76,8 +76,8 @@
         }
         this.stopLocationQueries();
       }
-      stopLocationQueries() {
-        for (const key of core.KEYS) {
+      stopLocationQueries(keys = core.KEYS) {
+        for (const key of keys) {
           if (this.results[key].ip && !this.results[key].location) {
             this.setLocation(
               key,
@@ -95,7 +95,6 @@
         ? "停止检测"
         : "重新检测";
       button.setAttribute("aria-label", running ? "停止检测" : "重新检测");
-      button.setAttribute("aria-pressed", String(running));
       button.title = running ? "停止检测（Esc）" : "重新检测所有项目";
       el("retry-failed-btn").disabled = running;
       cards.forEach((card) => card.setRetryDisabled(running));

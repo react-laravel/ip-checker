@@ -163,7 +163,7 @@ test("an aborted or superseded run does not start probe requests", async () => {
   }
 });
 
-test("location failure never turns a successful IP into a failed probe", async () => {
+test("a failed Cloudflare location lookup keeps the country from the trace", async () => {
   const { detectors, results, run } = setup({
     safeFetch: async () => trace("1.1.1.1"),
     lookupLocation: offline,
@@ -171,5 +171,19 @@ test("location failure never turns a successful IP into a failed probe", async (
   await detectors.checkAllDetectors(run, ["cf"]);
   await Promise.resolve();
   assert.equal(results.cf.status, "success");
-  assert.equal(results.cf.location, "位置信息暂不可用");
+  assert.equal(results.cf.location, "US");
+});
+
+test("a synchronous location failure never replaces a detected IP", async () => {
+  const { detectors, results, run } = setup({
+    safeFetch: async (url) =>
+      url.includes("ipify") ? json({ ip: "203.0.113.7" }) : offline(),
+    lookupLocation() {
+      throw new Error("Location service unavailable");
+    },
+  });
+  await detectors.checkAllDetectors(run, ["foreign"]);
+  assert.equal(results.foreign.status, "success");
+  assert.equal(results.foreign.ip, "203.0.113.7");
+  assert.equal(results.foreign.location, "位置信息暂不可用");
 });

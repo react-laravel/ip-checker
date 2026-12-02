@@ -90,16 +90,17 @@
     state,
     timeouts,
   }) {
-    const isActive = (run) => !run.signal.aborted && isCurrentRun(run.id);
+    const isActive = (run, key) =>
+      !run.signal.aborted && isCurrentRun(run.id, key);
 
-    async function race(probes, run, timeoutMs) {
+    async function race(probes, run) {
       if (!isActive(run))
         throw new DOMException("Detection is no longer active", "AbortError");
       const controller = new AbortController();
       const composite = combineSignals([run.signal, controller.signal]);
       try {
         return await Promise.any(
-          probes.map((probe) => probe(composite.signal, timeoutMs)),
+          probes.map((probe) => probe(composite.signal)),
         );
       } finally {
         controller.abort();
@@ -128,20 +129,22 @@
       if (!isActive(run)) return;
       state.setResultForRun(run.id, key, result);
       // Geolocation is optional and never holds up an IP result or progress.
-      if (result.ip && !result.location) {
-        void lookupLocation(result.ip, run.signal)
-          .then((location) => {
-            if (isActive(run))
-              state.setLocationForRun(
-                run.id,
-                key,
-                location || "位置信息暂不可用",
-              );
-          })
-          .catch(() => {
-            if (isActive(run))
-              state.setLocationForRun(run.id, key, "位置信息暂不可用");
-          });
+      if (result.ip && !result.location) void fillLocation(run, key, result);
+    }
+
+    async function fillLocation(run, key, { ip, countryCode }) {
+      let location;
+      try {
+        location = await lookupLocation(ip, run.signal);
+      } catch {
+        // Location service failures leave the detected address intact.
+      }
+      if (isActive(run, key)) {
+        state.setLocationForRun(
+          run.id,
+          key,
+          location || countryCode || "位置信息暂不可用",
+        );
       }
     }
 
@@ -188,11 +191,10 @@
           const response = await safeFetch(url, { signal }, timeouts.foreign);
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           const trace = parseCloudflareTrace(await response.text());
-          if (!trace || !normalizeIP(trace.ip))
-            throw new Error("Invalid trace response");
+          if (!trace) throw new Error("Invalid trace response");
           return {
             status: "success",
-            ip: normalizeIP(trace.ip),
+            ip: trace.ip,
             location: "",
             countryCode: trace.countryCode,
             latency: Math.round(performance.now() - started),
